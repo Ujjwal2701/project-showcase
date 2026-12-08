@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Universal Coding Agent</title>
+  <link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo" aria-hidden="true">/›</span><strong>Universal Coding Agent</strong></div>
+  <div class="connection"><i></i> Local runner <button id="refresh">Refresh</button></div>
+</header>
+<div class="shell">
+  <aside>
+    <label for="project">Workspace</label><select id="project" aria-label="Workspace"></select><small id="path"></small>
+    <nav aria-label="Workspace views">
+      <button data-tab="editor" class="active">Project files</button>
+      <button data-tab="reviews">Change reviews <span id="pending">0</span></button>
+      <button data-tab="activity">Activity</button><button data-tab="tasks">Tasks</button>
+    </nav>
+    <div class="aside-footer">Workspace access<br><small>Edits need your approval.</small></div>
+  </aside>
+  <main aria-label="LOCAL CONTROL CENTER">
+    <div class="heading"><h1 id="title">Project files</h1><p id="subtitle">Inspect a file or draft a change.</p></div>
+    <div id="notice" role="status" hidden></div>
+    <div class="stats">
+      <article><small>Files</small><b id="fileCount">—</b></article>
+      <button id="reviewStat"><small>Awaiting review</small><b id="reviewCount">—</b><span aria-hidden="true">›</span></button>
+      <article><small>Applied changes</small><b id="appliedCount">—</b></article>
+      <article><small>Open tasks</small><b id="taskCount">—</b></article>
+    </div>
+    <section id="editor" class="panel">
+      <div class="filepane"><div class="bar"><strong>Explorer</strong><button id="newFile">+ New</button></div>
+        <input id="filter" placeholder="Filter files…" aria-label="Find a file"><div id="files"></div></div>
+      <div class="editpane"><div class="bar"><strong id="filename">Select a file</strong><small id="revision"></small></div>
+        <textarea id="code" spellcheck="false" aria-label="Code editor" disabled placeholder="Choose a file in the explorer."></textarea>
+        <div class="editfooter"><input id="reason" placeholder="Reason for change" aria-label="Reason for change"><button class="primary" id="propose" disabled>Propose change</button></div>
+      </div>
+    </section>
+    <section id="reviews" class="panel stack" hidden>
+      <div class="bar"><strong>Pending changes</strong></div><div id="reviewList"></div>
+      <div id="reviewDetail" hidden><h2 id="reviewTitle"></h2><pre id="diff" aria-label="Proposed diff"></pre>
+        <div class="actions"><button id="reject">Reject</button><button class="primary" id="approve">Approve and apply</button></div>
+      </div>
+      <div id="receipt" hidden role="status"><h2 id="receiptTitle"></h2><p id="receiptPath"></p>
+        <dl><dt>Approved SHA-256</dt><dd id="expected"></dd><dt>On-disk SHA-256</dt><dd id="actual"></dd></dl>
+        <div class="actions"><button id="recheck">Verify again</button><button id="viewFile">Inspect file</button></div>
+      </div>
+    </section>
+    <section id="tasks" class="panel stack" hidden><div class="bar"><strong>Task queue</strong></div>
+      <div class="actions"><input id="taskTitle" placeholder="Task title" aria-label="Task title"><button class="primary" id="addTask">Add task</button></div><div id="taskList"></div></section>
+    <section id="activity" class="panel stack" hidden><div class="bar"><strong>Change history</strong></div><div id="historyList"></div></section>
+  </main>
+</div></body></html>

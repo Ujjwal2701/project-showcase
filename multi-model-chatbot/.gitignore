@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env*
+*.local
+
+.wrangler/
+.sites-runtime/
+.next/
+.vinext/
+*.tsbuildinfo
+next-env.d.ts
+.dev.vars*
+!.env.example
+local-runtime/web/
+public/local-companion.zip

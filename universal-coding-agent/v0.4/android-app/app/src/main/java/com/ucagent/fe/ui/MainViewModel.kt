@@ -314,7 +314,7 @@ class MainViewModel(
     fun testProviderConnection() {
         val state = _uiState.value
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null, providerTestStatus = "Testing...") }
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, providerTestStatus = "Testing via runner...") }
             apiClient.testProvider(state.baseUrl, state.backendAccessToken)
                 .onSuccess { res ->
                     val statusText = if (res.ok) {
@@ -344,11 +344,49 @@ class MainViewModel(
         }
     }
 
+    fun testProviderDirectConnection() {
+        val state = _uiState.value
+        val targetUrl = state.providerBaseUrl.trim()
+        if (targetUrl.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "Enter Model API Base URL (e.g. http://127.0.0.1:5173/v1).") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, providerTestStatus = "Testing direct...") }
+            apiClient.testProviderDirect(targetUrl, state.providerApiKeyInput)
+                .onSuccess { res ->
+                    val statusText = if (res.ok) {
+                        "Direct OK (${res.latencyMs}ms): ${res.message}"
+                    } else {
+                        "Direct FAIL [${res.code}] (${res.latencyMs}ms): ${res.message}"
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            providerTestStatus = statusText,
+                            infoMessage = if (res.ok) statusText else null,
+                            errorMessage = if (!res.ok) statusText else null
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Direct Model API test failed"
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            providerTestStatus = "Direct Error: $msg",
+                            errorMessage = msg
+                        )
+                    }
+                }
+        }
+    }
+
     fun selectExecutionTarget(target: ExecutionTarget) {
         if (target == ExecutionTarget.LOCAL_TERMUX) {
             val current = _uiState.value
             val prevNorm = current.baseUrl.trim().trimEnd('/')
-            val nextUrl = if (current.baseUrl.isBlank()) "http://127.0.0.1:8765" else current.baseUrl
+            val nextUrl = "http://127.0.0.1:8765"
             val urlChanged = prevNorm != nextUrl.trim().trimEnd('/')
             if (urlChanged) {
                 pollingJob?.cancel()
@@ -362,7 +400,7 @@ class MainViewModel(
                     backendAccessToken = if (urlChanged) "" else it.backendAccessToken,
                     backendAuthVerified = if (urlChanged) false else it.backendAuthVerified,
                     healthStatus = if (urlChanged) "Not checked" else it.healthStatus,
-                    providerBaseUrl = if (urlChanged) "" else it.providerBaseUrl,
+                    providerBaseUrl = if (urlChanged) "http://127.0.0.1:5173/v1" else it.providerBaseUrl,
                     savedProviderBaseUrl = if (urlChanged) "" else it.savedProviderBaseUrl,
                     providerModelId = if (urlChanged) "" else it.providerModelId,
                     providerApiKeyInput = if (urlChanged) "" else it.providerApiKeyInput,

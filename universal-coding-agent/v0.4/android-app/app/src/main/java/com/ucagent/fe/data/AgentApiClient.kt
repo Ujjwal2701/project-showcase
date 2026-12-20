@@ -233,6 +233,65 @@ class AgentApiClient(
         }
     }
 
+    /** Direct Model API check (no UCA runner required): GET {providerBaseUrl}/models.
+     *  Uses providerTestClient (followRedirects=false), validates HTTPS or loopback HTTP,
+     *  and only attaches the provider API key (never the UCA backend token). */
+    suspend fun testProviderDirect(
+        providerBaseUrl: String,
+        providerApiKey: String
+    ): Result<ProviderTestResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = validateAndNormalizeBaseUrl(providerBaseUrl)
+            val url = "$base/models"
+            val builder = Request.Builder().url(url).get()
+            val key = providerApiKey.trim()
+            if (key.isNotEmpty()) {
+                builder.header("Authorization", "Bearer $key")
+            }
+            val startMs = System.currentTimeMillis()
+            try {
+                providerTestClient.newCall(builder.build()).execute().use { response ->
+                    val latency = (System.currentTimeMillis() - startMs).toInt()
+                    if (response.code in 300..399) {
+                        return@runCatching ProviderTestResponse(
+                            ok = false,
+                            code = "REDIRECT_${response.code}",
+                            message = "Refused redirect to protect API key.",
+                            latencyMs = latency
+                        )
+                    }
+                    if (!response.isSuccessful) {
+                        return@runCatching ProviderTestResponse(
+                            ok = false,
+                            code = "HTTP_${response.code}",
+                            message = "Model API returned HTTP ${response.code}. Check URL, key, and provider route.",
+                            latencyMs = latency
+                        )
+                    }
+                    val body = response.peekBody(262144).string()
+                    val modelList = runCatching { json.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject }.getOrNull()?.get("data")
+                    if (modelList !is kotlinx.serialization.json.JsonArray) {
+                        return@runCatching ProviderTestResponse(false, "INVALID_MODEL_LIST", "Expected an OpenAI-compatible /models JSON response. Check the API base path (often /v1).", latency)
+                    }
+                    ProviderTestResponse(
+                        ok = true,
+                        code = "HTTP_${response.code}",
+                        message = "Model list endpoint reachable; test generation via runner separately.",
+                        latencyMs = latency
+                    )
+                }
+            } catch (e: IOException) {
+                val latency = (System.currentTimeMillis() - startMs).toInt()
+                ProviderTestResponse(
+                    ok = false,
+                    code = "NETWORK_ERROR",
+                    message = e.message ?: "Unable to reach Model API",
+                    latencyMs = latency
+                )
+            }
+        }
+    }
+
     /** POST /v1/tasks */
     suspend fun createTask(
         baseUrl: String,

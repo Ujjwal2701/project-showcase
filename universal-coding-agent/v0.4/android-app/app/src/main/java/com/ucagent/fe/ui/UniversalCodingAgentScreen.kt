@@ -1,6 +1,9 @@
 package com.ucagent.fe.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,40 +14,49 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -70,10 +82,14 @@ import com.ucagent.fe.data.TaskStatus
 @Composable
 fun UniversalCodingAgentScreen(viewModel: MainViewModel) {
     val state by viewModel.uiState.collectAsState()
+    var selectedTab by remember { mutableStateOf(0) } // 0=Agent, 1=Code, 2=Preview, 3=Run
     var showSettings by remember { mutableStateOf(false) }
-    var showRegisterProject by remember { mutableStateOf(false) }
-    // 0 = Chat, 1 = Logs, 2 = Approvals, 3 = IDE
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var showRegisterDialog by remember { mutableStateOf(false) }
+    var projectMenuExpanded by remember { mutableStateOf(false) }
+
+    val selectedProjectName = state.projects
+        .firstOrNull { it.id == state.selectedProjectId }
+        ?.name ?: "Select Project"
 
     Scaffold(
         containerColor = BgDark,
@@ -81,248 +97,262 @@ fun UniversalCodingAgentScreen(viewModel: MainViewModel) {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = SurfaceDark,
-                    titleContentColor = TextPrimary
+                    titleContentColor = TextPrimary,
+                    actionIconContentColor = TextPrimary
                 ),
                 title = {
-                    Column {
-                        Text(
-                            text = "Universal Coding Agent",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "PHASE 03 · Health: ${state.healthStatus}",
-                            fontSize = 11.sp,
-                            color = TextSecondary
-                        )
+                    if (showSettings) {
+                        Text("Settings", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    } else {
+                        Column {
+                            Text(
+                                "Universal Coding Agent",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = state.activeTaskStatus ?: state.healthStatus,
+                                fontSize = 11.sp,
+                                color = if (state.backendAuthVerified) StatusGreen else TextSecondary
+                            )
+                        }
+                    }
+                },
+                navigationIcon = {
+                    if (showSettings) {
+                        IconButton(onClick = { showSettings = false }) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                        }
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showRegisterProject = !showRegisterProject }) {
-                        Icon(Icons.Default.Add, contentDescription = "Register project", tint = TextPrimary)
-                    }
-                    IconButton(onClick = { viewModel.loadProjects() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh projects", tint = TextPrimary)
-                    }
-                    IconButton(onClick = { showSettings = !showSettings }) {
-                        Icon(Icons.Default.Settings, contentDescription = "Settings", tint = TextPrimary)
+                    if (!showSettings) {
+                        Box {
+                            OutlinedButton(
+                                onClick = { projectMenuExpanded = true },
+                                border = BorderStroke(1.dp, BorderDark),
+                                modifier = Modifier.height(40.dp)
+                            ) {
+                                Text(selectedProjectName, fontSize = 11.sp, color = TextPrimary, maxLines = 1)
+                            }
+                            DropdownMenu(
+                                expanded = projectMenuExpanded,
+                                onDismissRequest = { projectMenuExpanded = false }
+                            ) {
+                                state.projects.forEach { project ->
+                                    DropdownMenuItem(
+                                        text = { Text(project.name) },
+                                        onClick = {
+                                            viewModel.selectProject(project.id)
+                                            projectMenuExpanded = false
+                                        }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("+ Register Project") },
+                                    onClick = {
+                                        projectMenuExpanded = false
+                                        showRegisterDialog = true
+                                    }
+                                )
+                            }
+                        }
+                        IconButton(onClick = { showSettings = true }) {
+                            Icon(Icons.Default.Settings, contentDescription = "Settings", tint = TextPrimary)
+                        }
                     }
                 }
             )
+        },
+        bottomBar = {
+            if (!showSettings) {
+                NavigationBar(
+                    containerColor = SurfaceDark,
+                    contentColor = TextPrimary
+                ) {
+                    val items = listOf(
+                        Triple(0, "Agent", Icons.Default.Chat),
+                        Triple(1, "Code", Icons.Default.Code),
+                        Triple(2, "Preview", Icons.Default.OpenInBrowser),
+                        Triple(3, "Run", Icons.Default.PlayArrow)
+                    )
+                    items.forEach { (idx, label, icon) ->
+                        NavigationBarItem(
+                            selected = selectedTab == idx,
+                            onClick = {
+                                selectedTab = idx
+                                if (idx == 1 && state.selectedProjectId != null) viewModel.loadIdeDirectory(state.ideCurrentPath)
+                                if (idx == 3 && state.selectedProjectId != null) {
+                                    viewModel.loadProjectCommands()
+                                    viewModel.refreshApprovals()
+                                }
+                            },
+                            icon = { Icon(icon, contentDescription = label) },
+                            label = { Text(label, fontSize = 11.sp) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = AccentCyan,
+                                selectedTextColor = AccentCyan,
+                                unselectedIconColor = TextSecondary,
+                                unselectedTextColor = TextSecondary,
+                                indicatorColor = SurfaceElevated
+                            )
+                        )
+                    }
+                }
+            }
         }
-    ) { padding ->
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(12.dp)
+                .padding(innerPadding)
+                .background(BgDark)
         ) {
-            if (state.isLoading) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = AccentCyan
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-
-            state.errorMessage?.let { err ->
+            if (state.isLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = AccentCyan)
+            state.errorMessage?.let { msg ->
                 Surface(
-                    color = StatusRed.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, StatusRed),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    color = StatusRed.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, StatusRed.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = err,
-                            color = StatusRed,
-                            fontSize = 12.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(
-                            onClick = { viewModel.clearError() },
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = StatusRed)
-                        }
-                    }
+                    Text(
+                        text = msg,
+                        color = StatusRed,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(12.dp).clickable { viewModel.clearError() }
+                    )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
             }
-
-            state.infoMessage?.let { info ->
+            state.infoMessage?.let { msg ->
                 Surface(
-                    color = StatusGreen.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, StatusGreen),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    color = StatusGreen.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, StatusGreen.copy(alpha = 0.4f)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = info,
-                            color = StatusGreen,
-                            fontSize = 12.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(
-                            onClick = { viewModel.clearInfo() },
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = StatusGreen)
-                        }
-                    }
+                    Text(
+                        text = msg,
+                        color = StatusGreen,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(12.dp).clickable { viewModel.clearInfo() }
+                    )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
             }
 
             if (showSettings) {
-                SettingsPanel(
-                    baseUrl = state.baseUrl,
-                    backendToken = state.backendAccessToken,
-                    providerBaseUrl = state.providerBaseUrl,
-                    providerModelId = state.providerModelId,
-                    providerApiKeyInput = state.providerApiKeyInput,
-                    providerConfigured = state.providerConfigured,
-                    providerTestStatus = state.providerTestStatus,
-                    backendAuthVerified = state.backendAuthVerified,
-                    onBaseUrlChange = viewModel::updateBaseUrl,
-                    onTokenChange = viewModel::updateBackendAccessToken,
-                    onProviderBaseUrlChange = viewModel::updateProviderBaseUrl,
-                    onProviderModelIdChange = viewModel::updateProviderModelId,
-                    onProviderApiKeyChange = viewModel::updateProviderApiKeyInput,
-                    onSaveConnection = viewModel::saveConnectionSettings,
-                    onCheckHealth = viewModel::verifyBackendHealthAndAuth,
-                    onFetchProvider = viewModel::fetchProviderMetadata,
-                    onUpdateProvider = viewModel::submitProviderConfig,
-                    onTestProvider = viewModel::testProviderConnection
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-            }
-
-            if (showRegisterProject) {
-                RegisterProjectPanel(
-                    name = state.newProjectName,
-                    root = state.newProjectRoot,
-                    onNameChange = viewModel::updateNewProjectName,
-                    onRootChange = viewModel::updateNewProjectRoot,
-                    onRegister = {
-                        viewModel.registerProject()
-                        showRegisterProject = false
-                    }
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-            }
-
-            // Execution target & Mode selector
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = state.executionTarget == ExecutionTarget.REMOTE_LINUX,
-                    onClick = { viewModel.selectExecutionTarget(ExecutionTarget.REMOTE_LINUX) },
-                    label = { Text("Remote", fontSize = 11.sp) }
-                )
-                FilterChip(
-                    selected = state.executionTarget == ExecutionTarget.LOCAL_TERMUX,
-                    onClick = { viewModel.selectExecutionTarget(ExecutionTarget.LOCAL_TERMUX) },
-                    label = { Text("Termux (Local)", fontSize = 11.sp) }
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                FilterChip(
-                    selected = state.agentMode == AgentMode.PLAN,
-                    onClick = { viewModel.selectAgentMode(AgentMode.PLAN) },
-                    label = { Text("Plan", fontSize = 11.sp) }
-                )
-                FilterChip(
-                    selected = state.agentMode == AgentMode.AGENT,
-                    onClick = { viewModel.selectAgentMode(AgentMode.AGENT) },
-                    label = { Text("Agent", fontSize = 11.sp) }
-                )
-            }
-
-            if (state.executionTarget == ExecutionTarget.LOCAL_TERMUX) {
-                Text(
-                    text = "Local Termux mode active (loopback http://127.0.0.1:8765).",
-                    color = StatusGreen,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(vertical = 2.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Project selector + Active Task Status badge
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ProjectDropdown(
-                    projects = state.projects,
-                    selectedId = state.selectedProjectId,
-                    onSelect = viewModel::selectProject,
-                    modifier = Modifier.weight(1f)
-                )
-                StatusBadge(status = state.activeTaskStatus)
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = SurfaceDark,
-                contentColor = AccentCyan
-            ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text("Chat", fontSize = 11.sp) }
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text("Logs (${state.taskLogs.size})", fontSize = 11.sp) }
-                )
-                Tab(
-                    selected = selectedTab == 2,
-                    onClick = {
-                        selectedTab = 2
-                        viewModel.refreshApprovals()
-                    },
-                    text = {
-                        val pending = state.approvals.count { it.status == ApprovalStatus.PENDING }
-                        Text("Appr ($pending)", fontSize = 11.sp)
-                    }
-                )
-                Tab(
-                    selected = selectedTab == 3,
-                    onClick = {
-                        selectedTab = 3
-                        if (state.ideEntries.isEmpty() && state.selectedProjectId != null) {
-                            viewModel.loadIdeDirectory(state.ideCurrentPath)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, BorderDark),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                "Execution Target",
+                                color = TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = state.executionTarget == ExecutionTarget.REMOTE_LINUX,
+                                    onClick = { viewModel.selectExecutionTarget(ExecutionTarget.REMOTE_LINUX) },
+                                    label = { Text("Remote HTTPS", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = state.executionTarget == ExecutionTarget.LOCAL_TERMUX,
+                                    onClick = { viewModel.selectExecutionTarget(ExecutionTarget.LOCAL_TERMUX) },
+                                    label = { Text("Termux (8765)", fontSize = 11.sp) }
+                                )
+                            }
+                            Text(
+                                text = if (state.executionTarget == ExecutionTarget.LOCAL_TERMUX) {
+                                    "Local Termux mode uses loopback UCA coding runner at http://127.0.0.1:8765."
+                                } else {
+                                    "Remote mode connects to an HTTPS UCA coding runner."
+                                },
+                                color = TextSecondary,
+                                fontSize = 11.sp
+                            )
                         }
-                    },
-                    text = { Text("IDE", fontSize = 11.sp) }
-                )
-            }
+                    }
 
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .background(SurfaceDark)
-                    .padding(8.dp)
-            ) {
+                    SettingsPanel(
+                        baseUrl = state.baseUrl,
+                        backendAccessToken = state.backendAccessToken,
+                        providerBaseUrl = state.providerBaseUrl,
+                        providerModelId = state.providerModelId,
+                        providerApiKeyInput = state.providerApiKeyInput,
+                        providerConfigured = state.providerConfigured,
+                        providerTestStatus = state.providerTestStatus,
+                        backendAuthVerified = state.backendAuthVerified,
+                        onBaseUrlChange = viewModel::updateBaseUrl,
+                        onTokenChange = viewModel::updateBackendAccessToken,
+                        onProviderBaseUrlChange = viewModel::updateProviderBaseUrl,
+                        onProviderModelIdChange = viewModel::updateProviderModelId,
+                        onProviderApiKeyChange = viewModel::updateProviderApiKeyInput,
+                        onSaveConnection = viewModel::saveConnectionSettings,
+                        onCheckHealth = viewModel::verifyBackendHealthAndAuth,
+                        onFetchProvider = viewModel::fetchProviderMetadata,
+                        onUpdateProvider = viewModel::submitProviderConfig,
+                        onTestProvider = viewModel::testProviderConnection,
+                        onTestProviderDirect = viewModel::testProviderDirectConnection
+                    )
+
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, BorderDark),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "Projects",
+                                color = TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { viewModel.loadProjects() }) {
+                                    Text("Refresh Projects")
+                                }
+                                Button(onClick = { showRegisterDialog = true }) {
+                                    Text("Register Project")
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
                 when (selectedTab) {
                     0 -> {
-                        if (state.chatEntries.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+if (state.chatEntries.isEmpty()) {
                             Text(
                                 text = "No messages yet. Configure backend, select/register a project, and send a prompt.",
                                 color = TextSecondary,
@@ -361,108 +391,166 @@ fun UniversalCodingAgentScreen(viewModel: MainViewModel) {
                                 }
                             }
                         }
-                    }
-
-                    1 -> {
-                        if (state.taskLogs.isEmpty()) {
-                            Text(
-                                text = "No task events yet.",
-                                color = TextSecondary,
-                                fontSize = 12.sp,
-                                modifier = Modifier.align(Alignment.Center)
-                            )
-                        } else {
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                items(state.taskLogs, key = { it.seq }) { ev ->
-                                    val color = when (ev.type) {
-                                        "error" -> StatusRed
-                                        "approval" -> StatusAmber
-                                        "message" -> AccentCyan
-                                        else -> TextSecondary
+}
+                            Surface(
+                                color = SurfaceDark,
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, BorderDark),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(
+                                            selected = state.agentMode == AgentMode.PLAN,
+                                            onClick = { viewModel.selectAgentMode(AgentMode.PLAN) },
+                                            label = { Text("Plan", fontSize = 11.sp) }
+                                        )
+                                        FilterChip(
+                                            selected = state.agentMode == AgentMode.AGENT,
+                                            onClick = { viewModel.selectAgentMode(AgentMode.AGENT) },
+                                            label = { Text("Agent", fontSize = 11.sp) }
+                                        )
                                     }
-                                    Text(
-                                        text = "#${ev.seq} [${ev.type}] ${ev.message}",
-                                        color = color,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 11.sp
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = state.promptInput,
+                                            onValueChange = viewModel::updatePromptInput,
+                                            placeholder = { Text("Enter coding prompt...", fontSize = 12.sp) },
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 4
+                                        )
+                                        Button(
+                                            onClick = { if (TaskStatus.isActive(state.activeTaskStatus)) viewModel.stopActiveTask() else viewModel.sendPrompt() },
+                                            enabled = !state.isLoading || TaskStatus.isActive(state.activeTaskStatus),
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text(if (TaskStatus.isActive(state.activeTaskStatus)) "Stop" else "Send")
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
-                    2 -> {
-                        if (state.approvals.isEmpty()) {
-                            Text(
-                                text = "No approvals for the active task.",
-                                color = TextSecondary,
-                                fontSize = 12.sp,
-                                modifier = Modifier.align(Alignment.Center)
-                            )
-                        } else {
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(state.approvals, key = { it.id }) { approval ->
-                                    ApprovalCard(
-                                        approval = approval,
-                                        enabled = !state.isLoading,
-                                        onApprove = { viewModel.submitApprovalDecision(approval.id, true) },
-                                        onReject = { viewModel.submitApprovalDecision(approval.id, false) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    3 -> {
-                        IdeWorkspaceTab(state = state, viewModel = viewModel)
-                    }
-                }
-            }
-
-            if (selectedTab != 3) {
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Composer & Stop Button
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = state.promptInput,
-                        onValueChange = viewModel::updatePromptInput,
-                        placeholder = { Text("Enter coding prompt…", fontSize = 13.sp) },
-                        modifier = Modifier.weight(1f),
-                        maxLines = 3
+                    1 -> IdeWorkspaceTab(
+                        state = state,
+                        viewModel = viewModel,
+                        initialSubTab = 0
                     )
-                    if (TaskStatus.isActive(state.activeTaskStatus)) {
-                        Button(
-                            onClick = { viewModel.stopActiveTask() },
-                            colors = ButtonDefaults.buttonColors(containerColor = StatusRed)
-                        ) {
-                            Icon(Icons.Default.Stop, contentDescription = "Stop", modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Stop", fontSize = 12.sp)
+
+                    2 -> IdeWorkspaceTab(
+                        state = state,
+                        viewModel = viewModel,
+                        initialSubTab = 3
+                    )
+
+                    3 -> Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().height(340.dp)) {
+                            IdeWorkspaceTab(
+                                state = state,
+                                viewModel = viewModel,
+                                initialSubTab = 2
+                            )
                         }
-                    } else {
-                        Button(
-                            onClick = { viewModel.sendPrompt() },
-                            enabled = !state.isLoading
-                        ) {
-                            if (state.isLoading) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Default.PlayArrow, contentDescription = "Send", modifier = Modifier.size(18.dp))
+                        if (state.approvals.isNotEmpty()) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, BorderDark),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        "Approvals (${state.approvals.size})",
+                                        color = TextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    state.approvals.forEach { approval ->
+                                        ApprovalCard(approval, !state.isLoading,
+                                            { viewModel.submitApprovalDecision(approval.id, true) },
+                                            { viewModel.submitApprovalDecision(approval.id, false) })
+                                    }
+                                }
                             }
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Run", fontSize = 12.sp)
+                        }
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, BorderDark),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "Logs (${state.taskLogs.size})",
+                                    color = TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                state.taskLogs.forEach { ev ->
+                                    Text("#${ev.seq} [${ev.type}] ${ev.message}", color = TextSecondary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+
+    if (showRegisterDialog) {
+        AlertDialog(
+            onDismissRequest = { showRegisterDialog = false },
+            containerColor = SurfaceElevated,
+            title = { Text("Register Project", color = TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = state.newProjectName,
+                        onValueChange = viewModel::updateNewProjectName,
+                        label = { Text("Project Name") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = state.newProjectRoot,
+                        onValueChange = viewModel::updateNewProjectRoot,
+                        label = { Text("Project Root Path") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.registerProject()
+                    showRegisterDialog = false
+                }) { Text("Register") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRegisterDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
 }
+
 
 @Composable
 private fun ApprovalCard(
@@ -590,7 +678,8 @@ private fun SettingsPanel(
     onCheckHealth: () -> Unit,
     onFetchProvider: () -> Unit,
     onUpdateProvider: () -> Unit,
-    onTestProvider: () -> Unit
+    onTestProvider: () -> Unit,
+    onTestProviderDirect: () -> Unit
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = SurfaceElevated),
@@ -598,11 +687,11 @@ private fun SettingsPanel(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Backend Connection", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = TextPrimary)
+            Text("UCA Coding Runner", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = TextPrimary)
             OutlinedTextField(
                 value = baseUrl,
                 onValueChange = onBaseUrlChange,
-                label = { Text("API Base URL (HTTPS remote; HTTP loopback only)") },
+                label = { Text("Runner URL (Termux: 8765)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -633,14 +722,15 @@ private fun SettingsPanel(
                 color = TextPrimary
             )
             Text(
-                text = "Provider API key is sent via PUT /v1/provider only; never returned by server or stored on device.",
+                text = "Provider key remains in memory and is sent only to the selected model API for a direct test, or to your runner when saving provider settings.",
                 color = TextSecondary,
                 fontSize = 11.sp
             )
             OutlinedTextField(
                 value = providerBaseUrl,
                 onValueChange = onProviderBaseUrlChange,
-                label = { Text("Provider Base URL") },
+                label = { Text("Model API Base URL") },
+                placeholder = { Text("http://127.0.0.1:5173/v1") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -660,18 +750,26 @@ private fun SettingsPanel(
                 modifier = Modifier.fillMaxWidth()
             )
             Text(
+                text = "Model API (Termux): http://127.0.0.1:5173/v1 — separate from UCA coding runner (http://127.0.0.1:8765). Build/run tasks require the runner.",
+                color = TextSecondary,
+                fontSize = 11.sp
+            )
+            Text(
                 text = "Model Test: $providerTestStatus",
                 color = when {
-                    providerTestStatus.startsWith("OK") -> StatusGreen
-                    providerTestStatus.startsWith("FAIL") || providerTestStatus.startsWith("Error") -> StatusRed
+                    providerTestStatus.startsWith("OK") || providerTestStatus.startsWith("Direct OK") -> StatusGreen
+                    providerTestStatus.startsWith("FAIL") || providerTestStatus.startsWith("Direct FAIL") || providerTestStatus.contains("Error") -> StatusRed
                     else -> TextSecondary
                 },
                 fontSize = 11.sp
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onFetchProvider) { Text("Load") }
-                Button(onClick = onUpdateProvider) { Text("Save Provider") }
-                OutlinedButton(onClick = onTestProvider) { Text("Test Model") }
+                Button(onClick = onUpdateProvider) { Text("Save") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onTestProviderDirect) { Text("Test Direct") }
+                OutlinedButton(onClick = onTestProvider) { Text("Test via Runner") }
             }
         }
     }

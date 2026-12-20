@@ -71,10 +71,11 @@ import com.ucagent.fe.data.ProjectCommandDto
 @Composable
 fun IdeWorkspaceTab(
     state: MainUiState,
-    viewModel: MainViewModel
+    viewModel: MainViewModel,
+    initialSubTab: Int = 0
 ) {
     // 0 = Files, 1 = Editor, 2 = Terminal, 3 = Preview
-    var subTab by remember { mutableIntStateOf(0) }
+    var subTab by remember(initialSubTab) { mutableIntStateOf(initialSubTab) }
     var showSaveConfirm by remember { mutableStateOf(false) }
     var commandPendingConfirm by remember { mutableStateOf<ProjectCommandDto?>(null) }
 

@@ -13,8 +13,8 @@ android {
         applicationId = "com.ucagent.fe"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0-fe01"
+        versionCode = 2
+        versionName = "0.6.0-candidate"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

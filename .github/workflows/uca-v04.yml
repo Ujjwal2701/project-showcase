@@ -1,0 +1,84 @@
+name: Universal Coding Agent v0.4 builds
+on:
+  push:
+    paths:
+      - 'universal-coding-agent/v0.4/**'
+      - '.github/workflows/uca-v04.yml'
+  pull_request:
+    paths:
+      - 'universal-coding-agent/v0.4/**'
+      - '.github/workflows/uca-v04.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: universal-coding-agent/v0.4/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e .
+      - run: python -m unittest discover -s tests -p 'be0*_smoke.py' -v
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: universal-coding-agent/v0.4/android-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - run: gradle --no-daemon testDebugUnitTest assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uca-debug-apk
+          path: universal-coding-agent/v0.4/android-app/app/build/outputs/apk/debug/*.apk
+  linux:
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: universal-coding-agent/v0.4/desktop-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: npm run tauri -- build --bundles deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uca-linux-deb
+          path: universal-coding-agent/v0.4/desktop-app/src-tauri/target/release/bundle/deb/*.deb
+  vscode:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: universal-coding-agent/v0.4/vscode-extension
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run compile
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uca-vscode-extension
+          path: |
+            universal-coding-agent/v0.4/vscode-extension/dist/
+            universal-coding-agent/v0.4/vscode-extension/package.json

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Universal Coding Agent</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Universal Coding Agent <span class="badge" id="healthBadge">idle</span></div>
+    <div class="toolbar">
+      <select id="projectSelect" aria-label="Project"></select>
+      <button id="refreshProjectsBtn">Refresh</button>
+      <button id="toggleSettingsBtn">Settings</button>
+    </div>
+  </header>
+
+  <div id="statusBar" class="status-bar hidden"></div>
+
+  <section id="settingsPanel" class="panel hidden">
+    <div class="grid2">
+      <div>
+        <h3>Backend Connection</h3>
+        <label>API Base URL (HTTPS remote; HTTP loopback only)
+          <input id="baseUrlInput" type="text" placeholder="http://127.0.0.1:8765" />
+        </label>
+        <label>Backend Access Token (session memory only; never persisted plaintext)
+          <input id="tokenInput" type="password" placeholder="Bearer token" />
+        </label>
+        <div class="row">
+          <button id="saveConnBtn" class="primary">Apply & Check Health</button>
+        </div>
+      </div>
+      <div>
+        <h3>Register Project</h3>
+        <label>Name <input id="newProjName" type="text" placeholder="my-app" /></label>
+        <label>Root <input id="newProjRoot" type="text" placeholder="/srv/repos/my-app" /></label>
+        <button id="regProjBtn">Register</button>
+      </div>
+    </div>
+    <hr />
+    <div class="grid2">
+      <div>
+        <h3>Model Provider <span id="provStatus" class="muted">(unknown)</span></h3>
+        <label>Provider Base URL <input id="provUrl" type="text" placeholder="https://api.openai.com/v1" /></label>
+        <label>Model ID <input id="provModel" type="text" placeholder="gpt-4.1" /></label>
+        <label>Provider API Key (in-memory only; sent via PUT only)
+          <input id="provKey" type="password" placeholder="sk-..." />
+        </label>
+        <div class="row">
+          <button id="loadProvBtn">Load Metadata</button>
+          <button id="saveProvBtn" class="primary">Save to Server</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="chat">Chat</button>
+    <button class="tab" data-tab="logs">Logs (<span id="logCount">0</span>)</button>
+    <button class="tab" data-tab="approvals">Approvals (<span id="apprCount">0</span>)</button>
+    <button class="tab" data-tab="files">Files & Editor</button>
+    <button class="tab" data-tab="commands">Commands</button>
+    <button class="tab" data-tab="preview">Preview</button>
+    <span class="spacer"></span>
+    <span id="taskBadge" class="badge">idle</span>
+    <button id="stopTaskBtn" class="danger hidden">Stop</button>
+  </nav>
+
+  <main class="workspace">
+    <section id="tab-chat" class="tab-view active">
+      <div id="chatList" class="scroll-list"></div>
+      <div class="composer">
+        <select id="modeSelect">
+          <option value="plan">Plan</option>
+          <option value="agent">Agent</option>
+        </select>
+        <textarea id="promptInput" rows="2" placeholder="Enter coding prompt..."></textarea>
+        <button id="sendPromptBtn" class="primary">Run</button>
+      </div>
+    </section>
+
+    <section id="tab-logs" class="tab-view">
+      <pre id="logsView" class="scroll-list mono"></pre>
+    </section>
+
+    <section id="tab-approvals" class="tab-view">
+      <div class="row"><button id="refreshApprBtn">Refresh Approvals</button></div>
+      <div id="approvalsList" class="scroll-list"></div>
+    </section>
+
+    <section id="tab-files" class="tab-view">
+      <div class="split">
+        <div class="sidebar">
+          <div class="row">
+            <button id="dirUpBtn">Up</button>
+            <span id="cwdLabel" class="mono muted">/</span>
+            <button id="dirRefreshBtn">Refresh</button>
+          </div>
+          <div id="fileList" class="scroll-list"></div>
+        </div>
+        <div class="editor-pane">
+          <div class="row">
+            <span id="openFileLabel" class="mono">No file open</span>
+            <span id="shaLabel" class="mono muted"></span>
+            <span class="spacer"></span>
+            <button id="reloadFileBtn">Reload</button>
+            <button id="saveFileBtn" class="primary" disabled>Save</button>
+          </div>
+          <div id="conflictBanner" class="conflict hidden"></div>
+          <textarea id="editorArea" class="mono" spellcheck="false" placeholder="Select a file..."></textarea>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-commands" class="tab-view">
+      <div class="row">
+        <button id="refreshCmdsBtn">Refresh Approved Commands</button>
+        <span class="muted">Runs exact operator-approved argv via POST /v1/projects/{id}/commands</span>
+      </div>
+      <div id="commandsList" class="scroll-list"></div>
+    </section>
+
+    <section id="tab-preview" class="tab-view">
+      <div class="row">
+        <input id="httpsPreviewInput" type="text" placeholder="https://running-app.example.com" />
+        <button id="openExternalBtn" class="primary">Open HTTPS in Browser</button>
+        <button id="openLocalPreviewBtn">Open 127.0.0.1:8766</button>
+      </div>
+      <div class="muted">Offline static HTML preview (sandboxed: no scripts, no network, no same-origin):</div>
+      <iframe id="previewFrame" sandbox="" referrerpolicy="no-referrer"></iframe>
+    </section>
+  </main>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

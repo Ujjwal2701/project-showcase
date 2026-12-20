@@ -1,0 +1,26 @@
+{
+  "name": "ucagent-vscode",
+  "displayName": "Universal Coding Agent",
+  "version": "0.4.0",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Other"],
+  "activationEvents": ["onCommand:ucagent.configure", "onCommand:ucagent.runTask"],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "ucagent.configure", "title": "UCAgent: Configure Backend & Token" },
+      { "command": "ucagent.runTask", "title": "UCAgent: Run Coding Task" },
+      { "command": "ucagent.approvals", "title": "UCAgent: Review Pending Approvals" },
+      { "command": "ucagent.cancelTask", "title": "UCAgent: Cancel Active Task" }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.90.0",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.6.0"
+  }
+}

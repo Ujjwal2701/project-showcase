@@ -2,11 +2,18 @@ package com.ucagent.fe.ui
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
+import java.io.ByteArrayInputStream
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -205,7 +212,8 @@ fun IdeWorkspaceTab(
                 openFileContent = state.openFileContent,
                 previewAppUrl = state.previewAppUrl,
                 onPreviewUrlChange = viewModel::updatePreviewAppUrl,
-                validateHttpsUrl = viewModel::validatePreviewAppUrlOrError
+                validateHttpsUrl = viewModel::validatePreviewAppUrlOrError,
+                validateLiveUrl = viewModel::validateLivePreviewUrlOrError
             )
         }
     }
@@ -481,84 +489,258 @@ private fun PreviewPanel(
     openFileContent: String,
     previewAppUrl: String,
     onPreviewUrlChange: (String) -> Unit,
-    validateHttpsUrl: () -> String?
+    validateHttpsUrl: () -> String?,
+    validateLiveUrl: () -> String?
 ) {
     val context = LocalContext.current
+    var liveMode by remember { mutableStateOf(true) }
+    var jsEnabled by remember { mutableStateOf(false) }
+    var activeLiveUrl by remember { mutableStateOf<String?>(null) }
+    var liveLoading by remember { mutableStateOf(false) }
+    var liveError by remember { mutableStateOf<String?>(null) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
     val isHtml = openFilePath?.lowercase()?.let { it.endsWith(".html") || it.endsWith(".htm") } == true
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // External HTTPS running-app URL launcher (never sends credentials)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            OutlinedTextField(
-                value = previewAppUrl,
-                onValueChange = onPreviewUrlChange,
-                label = { Text("Running app URL (https:// only)", fontSize = 11.sp) },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = liveMode,
+                onClick = { liveMode = true },
+                label = { Text("Live Server", fontSize = 11.sp) }
             )
-            Button(
-                onClick = {
-                    val safeUrl = validateHttpsUrl() ?: return@Button
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl))
-                    context.startActivity(intent)
-                }
-            ) {
-                Icon(Icons.Default.OpenInBrowser, contentDescription = "Open external browser", modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Open", fontSize = 11.sp)
-            }
+            FilterChip(
+                selected = !liveMode,
+                onClick = { liveMode = false },
+                label = { Text("Offline HTML Fallback", fontSize = 11.sp) }
+            )
         }
 
-        if (!isHtml) {
+        if (liveMode) {
             Text(
-                text = "Open an .html file in the IDE Editor to render a static offline preview here (JS, network, file, and content access disabled).",
+                text = "Requires user-operated preview server (http://127.0.0.1:8766 or https://). No backend/provider keys are sent.",
                 color = TextSecondary,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(8.dp)
-            )
-        } else {
-            Text(
-                text = "Isolated offline preview: $openFilePath (JS/network/file/content disabled)",
-                color = StatusGreen,
                 fontSize = 11.sp
             )
-            Surface(
-                border = BorderStroke(1.dp, BorderDark),
-                shape = RoundedCornerShape(6.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                AndroidView(
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            settings.javaScriptEnabled = false
-                            settings.domStorageEnabled = false
-                            settings.allowFileAccess = false
-                            settings.allowContentAccess = false
-                            settings.blockNetworkLoads = true
-                            settings.blockNetworkImage = true
-                            settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(
-                                    view: WebView?,
-                                    request: WebResourceRequest?
-                                ): Boolean {
-                                    // Block all navigation inside offline preview
-                                    return true
+                OutlinedTextField(
+                    value = previewAppUrl,
+                    onValueChange = onPreviewUrlChange,
+                    label = { Text("http://127.0.0.1:8766 or https://...", fontSize = 11.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(onClick = {
+                    val safe = validateLiveUrl() ?: return@Button
+                    liveError = null
+                    activeLiveUrl = safe
+                }) { Text("Load", fontSize = 11.sp) }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = jsEnabled,
+                    onClick = { jsEnabled = !jsEnabled },
+                    label = { Text(if (jsEnabled) "JS: ON (Trusted)" else "JS: OFF", fontSize = 11.sp) }
+                )
+                OutlinedButton(onClick = { webViewRef?.reload() }, enabled = activeLiveUrl != null) {
+                    Text("Reload", fontSize = 11.sp)
+                }
+                OutlinedButton(onClick = {
+                    webViewRef?.stopLoading()
+                    liveLoading = false
+                }, enabled = liveLoading) {
+                    Text("Stop", fontSize = 11.sp)
+                }
+                OutlinedButton(onClick = {
+                    val safeUrl = validateHttpsUrl() ?: return@OutlinedButton
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
+                }) {
+                    Icon(Icons.Default.OpenInBrowser, contentDescription = "External HTTPS", modifier = Modifier.size(14.dp))
+                }
+            }
+
+            if (jsEnabled) {
+                Text(
+                    text = "Warning: JS enabled for selected trusted dev server only. WebView is not a full security sandbox.",
+                    color = StatusAmber,
+                    fontSize = 11.sp
+                )
+            }
+            if (liveLoading) {
+                Text("Loading $activeLiveUrl...", color = AccentCyan, fontSize = 11.sp)
+            }
+            liveError?.let {
+                Text("Preview error: $it", color = StatusRed, fontSize = 11.sp)
+            }
+
+            val urlToLoad = activeLiveUrl
+            if (urlToLoad != null) {
+                key(urlToLoad) {
+                    val allowedOrigin = remember(urlToLoad) { normalizeOrigin(Uri.parse(urlToLoad)) }
+                    var liveWebView by remember { mutableStateOf<WebView?>(null) }
+
+                    DisposableEffect(urlToLoad) {
+                        onDispose {
+                            liveWebView?.stopLoading()
+                            liveWebView?.destroy()
+                            liveWebView = null
+                            if (webViewRef != null) webViewRef = null
+                        }
+                    }
+
+                    Surface(
+                        border = BorderStroke(1.dp, BorderDark),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.fillMaxWidth().weight(1f)
+                    ) {
+                        AndroidView(
+                            factory = { ctx ->
+                                WebView(ctx).apply {
+                                    CookieManager.getInstance().setAcceptCookie(false)
+                                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+                                    settings.javaScriptEnabled = jsEnabled
+                                    settings.domStorageEnabled = false
+                                    settings.allowFileAccess = false
+                                    settings.allowContentAccess = false
+                                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                    settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                                    webViewClient = object : WebViewClient() {
+                                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                            liveLoading = true
+                                            liveError = null
+                                        }
+                                        override fun onPageFinished(view: WebView?, url: String?) {
+                                            liveLoading = false
+                                        }
+                                        override fun onReceivedError(
+                                            view: WebView?,
+                                            request: WebResourceRequest?,
+                                            error: WebResourceError?
+                                        ) {
+                                            if (request?.isForMainFrame == true) {
+                                                liveLoading = false
+                                                liveError = error?.description?.toString() ?: "Failed to load"
+                                            }
+                                        }
+                                        override fun onReceivedHttpError(
+                                            view: WebView?,
+                                            request: WebResourceRequest?,
+                                            errorResponse: WebResourceResponse?
+                                        ) {
+                                            if (request?.isForMainFrame == true) {
+                                                liveLoading = false
+                                                val code = errorResponse?.statusCode ?: 0
+                                                val reason = errorResponse?.reasonPhrase ?: "HTTP error"
+                                                liveError = "HTTP $code: $reason"
+                                            }
+                                        }
+                                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                            val reqOrigin = normalizeOrigin(request?.url) ?: return true
+                                            return allowedOrigin == null || reqOrigin != allowedOrigin
+                                        }
+                                        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                                            val reqOrigin = normalizeOrigin(request?.url)
+                                            if (reqOrigin == null || allowedOrigin == null || reqOrigin != allowedOrigin) {
+                                                return WebResourceResponse(
+                                                    "text/plain",
+                                                    "utf-8",
+                                                    403,
+                                                    "Blocked cross-origin request",
+                                                    emptyMap(),
+                                                    ByteArrayInputStream(ByteArray(0))
+                                                )
+                                            }
+                                            return super.shouldInterceptRequest(view, request)
+                                        }
+                                    }
+                                    liveWebView = this
+                                    webViewRef = this
+                                    loadUrl(urlToLoad)
+                                }
+                            },
+                            update = { webView ->
+                                if (webView.settings.javaScriptEnabled != jsEnabled) {
+                                    webView.settings.javaScriptEnabled = jsEnabled
                                 }
                             }
-                        }
-                    },
-                    update = { webView ->
-                        webView.loadDataWithBaseURL(null, openFileContent, "text/html", "utf-8", null)
+                        )
                     }
+                }
+            } else {
+                Text(
+                    text = "Enter your running preview server URL and tap Load.",
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(8.dp)
                 )
+            }
+        } else {
+            if (!isHtml) {
+                Text(
+                    text = "Offline HTML Fallback: open an .html file in the IDE Editor to preview it with JS, network, file, and content access disabled.",
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(8.dp)
+                )
+            } else {
+                var offlineWebView by remember { mutableStateOf<WebView?>(null) }
+                DisposableEffect(openFilePath) {
+                    onDispose {
+                        offlineWebView?.stopLoading()
+                        offlineWebView?.destroy()
+                        offlineWebView = null
+                    }
+                }
+
+                Text(
+                    text = "Offline HTML Fallback: $openFilePath (JS/network/file/content disabled)",
+                    color = StatusGreen,
+                    fontSize = 11.sp
+                )
+                Surface(
+                    border = BorderStroke(1.dp, BorderDark),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                CookieManager.getInstance().setAcceptCookie(false)
+                                CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+                                settings.javaScriptEnabled = false
+                                settings.domStorageEnabled = false
+                                settings.allowFileAccess = false
+                                settings.allowContentAccess = false
+                                settings.blockNetworkLoads = true
+                                settings.blockNetworkImage = true
+                                settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
+                                }
+                                offlineWebView = this
+                            }
+                        },
+                        update = { webView ->
+                            webView.loadDataWithBaseURL(null, openFileContent, "text/html", "utf-8", null)
+                        }
+                    )
+                }
             }
         }
     }
+}
+
+private fun normalizeOrigin(uri: Uri?): String? {
+    val scheme = uri?.scheme?.lowercase() ?: return null
+    val host = uri.host?.lowercase() ?: return null
+    if (scheme != "http" && scheme != "https") return null
+    val port = if (uri.port != -1) uri.port else if (scheme == "https") 443 else 80
+    return "$scheme://$host:$port"
 }

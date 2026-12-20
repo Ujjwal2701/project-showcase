@@ -20,12 +20,22 @@ class AgentApiClient(
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build(),
     private val json: Json = Json {
         ignoreUnknownKeys = true
         isLenient = true
     }
 ) {
+    private val providerTestClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .readTimeout(40, TimeUnit.SECONDS)
+            .writeTimeout(40, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     /**
@@ -44,10 +54,16 @@ class AgentApiClient(
         } catch (e: Exception) {
             throw ApiException("Invalid API Base URL format.", cause = e)
         }
+        if (!uri.userInfo.isNullOrEmpty()) {
+            throw ApiException("API Base URL must not contain userinfo/credentials.")
+        }
+        if (!uri.rawQuery.isNullOrEmpty() || !uri.rawFragment.isNullOrEmpty()) {
+            throw ApiException("API Base URL must not contain query or fragment.")
+        }
         val scheme = uri.scheme?.lowercase()
         val host = uri.host?.lowercase()
         if (scheme == null || host == null) {
-            throw ApiException("API Base URL must include scheme and host (e.g. https://host or http://127.0.0.1:8000).")
+            throw ApiException("API Base URL must include scheme and host (e.g. https://host or http://127.0.0.1:8765).")
         }
         when (scheme) {
             "https" -> return trimmed
@@ -61,6 +77,34 @@ class AgentApiClient(
         }
     }
 
+    /** Exact URI host check for local Termux backend (http://127.0.0.1:8765). */
+    fun isExactLocalTermuxUrl(rawUrl: String): Boolean {
+        val normalized = runCatching { validateAndNormalizeBaseUrl(rawUrl) }.getOrNull() ?: return false
+        val uri = runCatching { URI(normalized) }.getOrNull() ?: return false
+        return uri.scheme?.lowercase() == "http" && uri.host?.lowercase() == "127.0.0.1"
+    }
+
+    /** Validates live preview URL: strictly HTTPS or exact http://127.0.0.1:8766 (no userinfo). */
+    fun validateLivePreviewUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) {
+            throw ApiException("Enter a preview URL (http://127.0.0.1:8766 or https://...).")
+        }
+        val uri = try {
+            URI(trimmed)
+        } catch (e: Exception) {
+            throw ApiException("Invalid preview URL format.", cause = e)
+        }
+        if (!uri.userInfo.isNullOrEmpty()) {
+            throw ApiException("Preview URL must not contain credentials/userinfo.")
+        }
+        val scheme = uri.scheme?.lowercase()
+        val host = uri.host?.lowercase()
+        if (scheme == "https" && !host.isNullOrBlank()) return trimmed
+        if (scheme == "http" && host == "127.0.0.1" && uri.port == 8766) return trimmed
+        throw ApiException("Live preview allows only https:// or http://127.0.0.1:8766.")
+    }
+
     /** Validates user-entered running-app preview URL strictly as HTTPS (never sends credentials). */
     fun validateHttpsPreviewUrl(rawUrl: String): String {
         val trimmed = rawUrl.trim()
@@ -71,6 +115,9 @@ class AgentApiClient(
             URI(trimmed)
         } catch (e: Exception) {
             throw ApiException("Invalid preview URL format.", cause = e)
+        }
+        if (!uri.userInfo.isNullOrEmpty()) {
+            throw ApiException("External preview URL must not contain credentials/userinfo.")
         }
         val scheme = uri.scheme?.lowercase()
         val host = uri.host?.lowercase()
@@ -150,7 +197,7 @@ class AgentApiClient(
         }
     }
 
-    /** PUT /v1/provider {base_url, model_id, api_key} -> {base_url, model_id, configured} */
+    /** PUT /v1/provider {base_url, model_id, api_key?} -> {base_url, model_id, configured} */
     suspend fun updateProvider(
         baseUrl: String,
         backendToken: String,
@@ -166,6 +213,23 @@ class AgentApiClient(
                 .put(bodyString.toRequestBody(jsonMediaType))
                 .build()
             executeAndParse<ProviderMetadataResponse>(request)
+        }
+    }
+
+    /** POST /v1/provider/test {} -> {ok, code, message, latency_ms} (40s timeout > 30s backend) */
+    suspend fun testProvider(
+        baseUrl: String,
+        backendToken: String
+    ): Result<ProviderTestResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = "${validateAndNormalizeBaseUrl(baseUrl)}/v1/provider/test"
+            val token = requireBearerToken(backendToken)
+            val request = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .post("{}".toRequestBody(jsonMediaType))
+                .build()
+            executeAndParseWithClient<ProviderTestResponse>(providerTestClient, request)
         }
     }
 
@@ -363,9 +427,15 @@ class AgentApiClient(
         }
     }
 
-    private inline fun <reified T> executeAndParse(request: Request): T {
+    private inline fun <reified T> executeAndParse(request: Request): T =
+        executeAndParseWithClient(httpClient, request)
+
+    private inline fun <reified T> executeAndParseWithClient(client: OkHttpClient, request: Request): T {
         try {
-            httpClient.newCall(request).execute().use { response ->
+            client.newCall(request).execute().use { response ->
+                if (response.code in 300..399) {
+                    throw ApiException("Refusing HTTP ${response.code} redirect to protect credentials.", response.code)
+                }
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val detail = body.take(240).ifBlank { response.message }

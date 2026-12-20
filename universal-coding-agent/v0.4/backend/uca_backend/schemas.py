@@ -69,6 +69,13 @@ class ProviderUpdateIn(BaseModel):
     api_key: Optional[str] = None
 
 
+class ProviderTestOut(BaseModel):
+    ok: bool
+    code: str
+    message: str
+    latency_ms: int
+
+
 class ApprovalOut(BaseModel):
     id: str
     kind: str
@@ -150,8 +157,6 @@ class MemoryDeleteOut(BaseModel):
     project_id: str
     deleted: bool
 
-
-# ---- Search (Phase 04 follow-up) ----
 
 class SearchHitOut(BaseModel):
     path: str

@@ -189,15 +189,18 @@ fun UniversalCodingAgentScreen(viewModel: MainViewModel) {
                     providerModelId = state.providerModelId,
                     providerApiKeyInput = state.providerApiKeyInput,
                     providerConfigured = state.providerConfigured,
+                    providerTestStatus = state.providerTestStatus,
+                    backendAuthVerified = state.backendAuthVerified,
                     onBaseUrlChange = viewModel::updateBaseUrl,
                     onTokenChange = viewModel::updateBackendAccessToken,
                     onProviderBaseUrlChange = viewModel::updateProviderBaseUrl,
                     onProviderModelIdChange = viewModel::updateProviderModelId,
                     onProviderApiKeyChange = viewModel::updateProviderApiKeyInput,
                     onSaveConnection = viewModel::saveConnectionSettings,
-                    onCheckHealth = viewModel::checkHealth,
+                    onCheckHealth = viewModel::verifyBackendHealthAndAuth,
                     onFetchProvider = viewModel::fetchProviderMetadata,
-                    onUpdateProvider = viewModel::submitProviderConfig
+                    onUpdateProvider = viewModel::submitProviderConfig,
+                    onTestProvider = viewModel::testProviderConnection
                 )
                 Spacer(modifier = Modifier.height(10.dp))
             }
@@ -576,6 +579,8 @@ private fun SettingsPanel(
     providerModelId: String,
     providerApiKeyInput: String,
     providerConfigured: Boolean,
+    providerTestStatus: String,
+    backendAuthVerified: Boolean,
     onBaseUrlChange: (String) -> Unit,
     onTokenChange: (String) -> Unit,
     onProviderBaseUrlChange: (String) -> Unit,
@@ -584,7 +589,8 @@ private fun SettingsPanel(
     onSaveConnection: () -> Unit,
     onCheckHealth: () -> Unit,
     onFetchProvider: () -> Unit,
-    onUpdateProvider: () -> Unit
+    onUpdateProvider: () -> Unit,
+    onTestProvider: () -> Unit
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = SurfaceElevated),
@@ -608,9 +614,14 @@ private fun SettingsPanel(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+            Text(
+                text = "Auth Status: ${if (backendAuthVerified) "VERIFIED" else "UNVERIFIED"}",
+                color = if (backendAuthVerified) StatusGreen else TextSecondary,
+                fontSize = 11.sp
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onSaveConnection) { Text("Save") }
-                OutlinedButton(onClick = onCheckHealth) { Text("Health") }
+                OutlinedButton(onClick = onCheckHealth) { Text("Health + Auth") }
             }
 
             HorizontalDivider(color = BorderDark)
@@ -648,9 +659,19 @@ private fun SettingsPanel(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+            Text(
+                text = "Model Test: $providerTestStatus",
+                color = when {
+                    providerTestStatus.startsWith("OK") -> StatusGreen
+                    providerTestStatus.startsWith("FAIL") || providerTestStatus.startsWith("Error") -> StatusRed
+                    else -> TextSecondary
+                },
+                fontSize = 11.sp
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onFetchProvider) { Text("Load Metadata") }
-                Button(onClick = onUpdateProvider) { Text("Save to Server") }
+                OutlinedButton(onClick = onFetchProvider) { Text("Load") }
+                Button(onClick = onUpdateProvider) { Text("Save Provider") }
+                OutlinedButton(onClick = onTestProvider) { Text("Test Model") }
             }
         }
     }

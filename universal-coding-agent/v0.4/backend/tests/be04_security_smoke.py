@@ -102,17 +102,26 @@ class LauncherSecuritySmoke(unittest.TestCase):
         # No shell-executable export lines for the token.
         self.assertNotIn(f"export UCA_ACCESS_TOKEN=", r.stdout)
 
-    def test_run_refuses_missing_provider_env(self):
+    def test_run_without_provider_env_is_allowed(self):
+        # Phase 05: provider credentials are optional at startup.
         self.assertEqual(self._init().returncode, 0)
         env = self._env()
         for k in ("UCA_MODEL_BASE_URL", "UCA_MODEL_API_KEY", "UCA_MODEL_ID"):
             env.pop(k, None)
-        r = subprocess.run(
-            [sys.executable, "-m", "uca_backend.launcher", "run"],
-            env=env, capture_output=True, text=True, timeout=15,
-        )
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("must be set in environment", r.stderr)
+        # We don't launch uvicorn (would block); we only verify `run`
+        # does not refuse due to missing provider env. Use a short timeout
+        # and kill if it starts serving; exit code 0 or timeout both
+        # indicate it passed the config guard. Missing uvicorn => code 2
+        # with "uvicorn not installed" (acceptable in test env).
+        try:
+            r = subprocess.run(
+                [sys.executable, "-m", "uca_backend.launcher", "run"],
+                env=env, capture_output=True, text=True, timeout=3,
+            )
+            self.assertNotIn("must be set in environment", r.stderr)
+        except subprocess.TimeoutExpired:
+            # Server started and was killed by timeout: guard passed.
+            pass
 
 
 class PreviewSecuritySmoke(unittest.TestCase):

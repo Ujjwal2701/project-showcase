@@ -1,14 +1,12 @@
 """Local operator launcher for UCA backend.
 
-Changes in this revision:
-  - refuse to overwrite an existing config unless --rotate is given
-  - atomic private write via tempfile.mkstemp in the private config dir
-  - refuse symlinked config dir / file; verify mode 0600
-  - config values (token, workspace roots, db path) are authoritative:
-    environment cannot override them at launch
-  - provider env (UCA_MODEL_BASE_URL/UCA_MODEL_API_KEY/UCA_MODEL_ID) is
-    still read from the caller's environment (never stored in config)
-  - print-env is redacted: no token, no shell-executable export lines
+This revision:
+  - provider env is NO LONGER required to `run`: the backend boots
+    unconfigured and can be configured via authenticated PUT /v1/provider.
+  - credentials (token, roots, db, allowed commands) remain authoritative
+    from the private config file; env cannot override them.
+  - temp file via tempfile.mkstemp; symlinked dirs/files refused; mode 0600.
+  - print-env is redacted (no token, no shell export lines).
 """
 from __future__ import annotations
 import argparse
@@ -66,11 +64,8 @@ def _refuse_inside_workspace(path: Path, roots: list[Path]) -> None:
 
 
 def _check_dir_safe(path: Path, *, create: bool) -> None:
-    """Refuse if path (or any ancestor we create) is a symlink. Ensure dir
-    exists with mode 0700 when created."""
     if path.is_symlink():
         raise SystemExit(f"refusing symlinked config dir: {path}")
-    # Check ancestors for symlink only up to existing parents.
     probe = path
     while True:
         if probe.is_symlink():
@@ -112,7 +107,6 @@ def _check_file_safe(path: Path) -> None:
 
 
 def _write_private_atomic(dir_path: Path, name: str, data: bytes) -> Path:
-    """Write data atomically inside dir_path with mode 0600 using mkstemp."""
     fd, tmp_name = tempfile.mkstemp(prefix=".uca-cfg-", dir=str(dir_path))
     try:
         os.fchmod(fd, 0o600)
@@ -161,7 +155,6 @@ def cmd_init(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 3
-        # Rotate: verify existing file is safe to read; then overwrite.
         if cfg_file.is_symlink():
             print(f"error: existing config is a symlink: {cfg_file}",
                   file=sys.stderr)
@@ -186,8 +179,9 @@ def cmd_init(args: argparse.Namespace) -> int:
     if args.rotate:
         print("rotated token: any previous token is now invalid")
     print("token is in that file; do not paste it into chat or logs.")
-    print("model provider env (UCA_MODEL_BASE_URL, UCA_MODEL_API_KEY, "
-          "UCA_MODEL_ID) must still be set in the environment before `run`.")
+    print("provider credentials are optional at startup: configure them via "
+          "authenticated PUT /v1/provider or set UCA_MODEL_BASE_URL / "
+          "UCA_MODEL_API_KEY / UCA_MODEL_ID before `run`.")
     return 0
 
 
@@ -209,8 +203,6 @@ def _load_cfg() -> dict:
 
 
 def cmd_print_env(_args: argparse.Namespace) -> int:
-    """Redacted metadata only. Never prints the token or shell-evaluable
-    export lines."""
     cfg = _load_cfg()
     redacted = {}
     for k, v in cfg.items():
@@ -220,33 +212,25 @@ def cmd_print_env(_args: argparse.Namespace) -> int:
             redacted[k] = v
     print(json.dumps(redacted, indent=2))
     print("# provider env (UCA_MODEL_BASE_URL/UCA_MODEL_API_KEY/UCA_MODEL_ID) "
-          "must be supplied in the environment; never stored in config.")
+          "is optional at startup; configure via PUT /v1/provider if unset.")
     print("# token is in config.json; do not print or paste it.")
     return 0
 
 
 def cmd_run(args: argparse.Namespace) -> int:
     cfg = _load_cfg()
-    for k in ("UCA_MODEL_BASE_URL", "UCA_MODEL_API_KEY", "UCA_MODEL_ID"):
-        if not os.environ.get(k):
-            print(f"error: {k} must be set in environment before run",
-                  file=sys.stderr)
-            return 2
-    # Config is authoritative: overwrite env for these keys so the caller
-    # cannot point the backend at a different token/workspace/db.
     for k in AUTHORITATIVE_KEYS:
         os.environ[k] = str(cfg[k])
     host = os.environ["UCA_HOST"]
     if host not in {"127.0.0.1", "localhost", "::1"}:
         print(f"error: refusing non-loopback UCA_HOST={host}", file=sys.stderr)
         return 2
-    # Re-check the workspace root from config.
     ws = Path(cfg["UCA_WORKSPACE_ROOTS"])
     if ws.is_symlink():
         print("error: workspace root is a symlink; refusing", file=sys.stderr)
         return 2
     try:
-        import uvicorn  # local import: no install performed here
+        import uvicorn
     except ImportError:
         print("error: uvicorn not installed; this launcher does not install "
               "packages. Install uvicorn manually.", file=sys.stderr)

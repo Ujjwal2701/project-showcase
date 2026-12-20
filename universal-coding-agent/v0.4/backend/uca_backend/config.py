@@ -38,22 +38,21 @@ def _parse_allowed(raw: str) -> Dict[str, Tuple[str, ...]]:
         if not isinstance(argv, list) or not argv or not all(
             isinstance(a, str) and a for a in argv
         ):
-            raise RuntimeError(f"allowed command {key!r} must be a non-empty list of strings")
+            raise RuntimeError(
+                f"allowed command {key!r} must be a non-empty list of strings"
+            )
         out[key] = tuple(argv)
     return out
 
 
 def load_settings() -> Settings:
+    """Load settings. Provider credentials are OPTIONAL at startup: the
+    backend can boot unconfigured and be configured later via
+    PUT /v1/provider (in-memory) or by restarting with env vars set.
+    Access token and workspace roots remain required."""
     token = os.environ.get("UCA_ACCESS_TOKEN", "").strip()
     if not token:
         raise RuntimeError("UCA_ACCESS_TOKEN is required")
-    base = os.environ.get("UCA_MODEL_BASE_URL", "").strip()
-    key = os.environ.get("UCA_MODEL_API_KEY", "").strip()
-    mid = os.environ.get("UCA_MODEL_ID", "").strip()
-    if not (base and key and mid):
-        raise RuntimeError(
-            "UCA_MODEL_BASE_URL, UCA_MODEL_API_KEY and UCA_MODEL_ID are required"
-        )
     roots_raw = os.environ.get("UCA_WORKSPACE_ROOTS", "").strip()
     roots = tuple(
         Path(p).expanduser().resolve()
@@ -66,9 +65,9 @@ def load_settings() -> Settings:
         host=os.environ.get("UCA_HOST", "127.0.0.1"),
         port=int(os.environ.get("UCA_PORT", "8000")),
         db_path=Path(os.environ.get("UCA_DB_PATH", "uca.db")).expanduser(),
-        model_base_url=base.rstrip("/"),
-        model_api_key=key,
-        model_id=mid,
+        model_base_url=os.environ.get("UCA_MODEL_BASE_URL", "").strip().rstrip("/"),
+        model_api_key=os.environ.get("UCA_MODEL_API_KEY", "").strip(),
+        model_id=os.environ.get("UCA_MODEL_ID", "").strip(),
         model_timeout_s=float(os.environ.get("UCA_MODEL_TIMEOUT_S", "30")),
         workspace_roots=roots,
         allowed_commands=allowed,

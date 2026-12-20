@@ -38,7 +38,15 @@ data class ProviderMetadataResponse(
 data class UpdateProviderRequest(
     @SerialName("base_url") val baseUrl: String,
     @SerialName("model_id") val modelId: String,
-    @SerialName("api_key") val apiKey: String
+    @SerialName("api_key") val apiKey: String? = null
+)
+
+@Serializable
+data class ProviderTestResponse(
+    val ok: Boolean,
+    val code: String = "",
+    val message: String = "",
+    @SerialName("latency_ms") val latencyMs: Int = 0
 )
 
 @Serializable

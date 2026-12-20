@@ -42,6 +42,9 @@ data class MainUiState(
     val providerModelId: String = "",
     val providerApiKeyInput: String = "", // Transient in-memory only; never persisted or returned
     val providerConfigured: Boolean = false,
+    val savedProviderBaseUrl: String = "",
+    val providerTestStatus: String = "Not tested",
+    val backendAuthVerified: Boolean = false,
     val healthStatus: String = "Not checked",
     val projects: List<ProjectDto> = emptyList(),
     val selectedProjectId: String? = null,
@@ -89,7 +92,39 @@ class MainViewModel(
     private var lastSeenSeq: Int = -1
 
     fun updateBaseUrl(url: String) {
-        _uiState.update { it.copy(baseUrl = url, errorMessage = null) }
+        val current = _uiState.value
+        val prevNorm = current.baseUrl.trim().trimEnd('/')
+        val nextNorm = url.trim().trimEnd('/')
+        if (prevNorm == nextNorm) {
+            _uiState.update { it.copy(baseUrl = url, errorMessage = null) }
+            return
+        }
+        val hadPoll = pollingJob?.isActive == true
+        pollingJob?.cancel()
+        pollingJob = null
+        lastSeenSeq = -1
+        _uiState.update {
+            it.copy(
+                baseUrl = url,
+                backendAccessToken = "",
+                backendAuthVerified = false,
+                healthStatus = "Not checked",
+                providerBaseUrl = "",
+                savedProviderBaseUrl = "",
+                providerModelId = "",
+                providerApiKeyInput = "",
+                providerConfigured = false,
+                providerTestStatus = "Not tested",
+                activeTaskId = if (hadPoll) null else it.activeTaskId,
+                activeTaskStatus = if (hadPoll) "unknown (host changed)" else it.activeTaskStatus,
+                errorMessage = null,
+                infoMessage = if (hadPoll) {
+                    "Backend URL changed: active polling stopped and previous token/provider state cleared."
+                } else {
+                    "Backend URL changed: previous token and provider state cleared."
+                }
+            )
+        }
     }
 
     fun updateBackendAccessToken(token: String) {
@@ -118,15 +153,82 @@ class MainViewModel(
 
     fun saveConnectionSettings() {
         val current = _uiState.value
-        try {
+        val prevStoredUrl = secretStore.loadBaseUrl().trim().trimEnd('/')
+        val nextUrl = try {
             apiClient.validateAndNormalizeBaseUrl(current.baseUrl)
         } catch (e: Exception) {
             _uiState.update { it.copy(errorMessage = e.message) }
             return
         }
-        secretStore.saveBaseUrl(current.baseUrl)
-        secretStore.saveBackendAccessToken(current.backendAccessToken)
-        _uiState.update { it.copy(errorMessage = null, infoMessage = "Connection settings saved.") }
+        if (prevStoredUrl.isNotEmpty() && prevStoredUrl != nextUrl && current.backendAccessToken == secretStore.loadBackendAccessToken()) {
+            secretStore.saveBaseUrl(nextUrl)
+            secretStore.saveBackendAccessToken("")
+            _uiState.update {
+                it.copy(
+                    baseUrl = nextUrl,
+                    backendAccessToken = "",
+                    backendAuthVerified = false,
+                    errorMessage = "Backend URL changed: old Bearer token cleared. Enter token for the new host."
+                )
+            }
+            return
+        }
+        secretStore.saveBaseUrl(nextUrl)
+        secretStore.saveBackendAccessToken(current.backendAccessToken.trim())
+        _uiState.update {
+            it.copy(
+                baseUrl = nextUrl,
+                backendAccessToken = current.backendAccessToken.trim(),
+                errorMessage = null,
+                infoMessage = "Backend connection saved. Tap 'Health + Auth' to verify."
+            )
+        }
+    }
+
+    fun verifyBackendHealthAndAuth() {
+        val state = _uiState.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, backendAuthVerified = false) }
+            val health = apiClient.getHealth(state.baseUrl)
+            health.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        healthStatus = "Error",
+                        backendAuthVerified = false,
+                        errorMessage = "Health failed: ${err.message}"
+                    )
+                }
+                return@launch
+            }
+            val h = health.getOrThrow()
+            _uiState.update { it.copy(healthStatus = "${h.status} (v${h.version})") }
+
+            apiClient.getProvider(state.baseUrl, state.backendAccessToken)
+                .onSuccess { meta ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            backendAuthVerified = true,
+                            providerBaseUrl = meta.baseUrl,
+                            savedProviderBaseUrl = meta.baseUrl,
+                            providerModelId = meta.modelId,
+                            providerConfigured = meta.configured,
+                            providerApiKeyInput = "",
+                            infoMessage = "Backend OK (v${h.version}) & Bearer auth verified."
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            backendAuthVerified = false,
+                            errorMessage = "Health OK, but auth check failed: ${err.message}"
+                        )
+                    }
+                }
+        }
     }
 
     fun fetchProviderMetadata() {
@@ -139,6 +241,7 @@ class MainViewModel(
                         it.copy(
                             isLoading = false,
                             providerBaseUrl = meta.baseUrl,
+                            savedProviderBaseUrl = meta.baseUrl,
                             providerModelId = meta.modelId,
                             providerConfigured = meta.configured,
                             providerApiKeyInput = ""
@@ -158,17 +261,28 @@ class MainViewModel(
 
     fun submitProviderConfig() {
         val state = _uiState.value
-        val req = UpdateProviderRequest(
-            baseUrl = state.providerBaseUrl.trim(),
-            modelId = state.providerModelId.trim(),
-            apiKey = state.providerApiKeyInput
-        )
-        if (req.baseUrl.isEmpty() || req.modelId.isEmpty() || req.apiKey.isEmpty()) {
+        val nextBase = state.providerBaseUrl.trim().trimEnd('/')
+        val nextModel = state.providerModelId.trim()
+        val sameBase = state.savedProviderBaseUrl.isNotEmpty() &&
+            state.savedProviderBaseUrl.trim().trimEnd('/') == nextBase &&
+            state.providerConfigured
+        val keyInput = state.providerApiKeyInput.trim()
+
+        if (nextBase.isEmpty() || nextModel.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "Provider base URL and model ID are required.") }
+            return
+        }
+        if (keyInput.isEmpty() && !sameBase) {
             _uiState.update {
-                it.copy(errorMessage = "Provider base URL, model ID, and API key are all required.")
+                it.copy(errorMessage = "Provider API key is required when configuring a new provider base URL.")
             }
             return
         }
+        val req = UpdateProviderRequest(
+            baseUrl = nextBase,
+            modelId = nextModel,
+            apiKey = keyInput.ifEmpty { null }
+        )
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             apiClient.updateProvider(state.baseUrl, state.backendAccessToken, req)
@@ -177,10 +291,12 @@ class MainViewModel(
                         it.copy(
                             isLoading = false,
                             providerBaseUrl = meta.baseUrl,
+                            savedProviderBaseUrl = meta.baseUrl,
                             providerModelId = meta.modelId,
                             providerConfigured = meta.configured,
                             providerApiKeyInput = "",
-                            infoMessage = "Provider configuration saved to server."
+                            providerTestStatus = "Saved (untested)",
+                            infoMessage = "Provider saved. Tap 'Test Model' to verify connectivity."
                         )
                     }
                 }
@@ -195,12 +311,63 @@ class MainViewModel(
         }
     }
 
+    fun testProviderConnection() {
+        val state = _uiState.value
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, providerTestStatus = "Testing...") }
+            apiClient.testProvider(state.baseUrl, state.backendAccessToken)
+                .onSuccess { res ->
+                    val statusText = if (res.ok) {
+                        "OK (${res.latencyMs}ms): ${res.message.ifBlank { res.code }}"
+                    } else {
+                        "FAIL [${res.code}] (${res.latencyMs}ms): ${res.message}"
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            providerTestStatus = statusText,
+                            infoMessage = if (res.ok) statusText else null,
+                            errorMessage = if (!res.ok) statusText else null
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Provider test request failed"
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            providerTestStatus = "Error: $msg",
+                            errorMessage = msg
+                        )
+                    }
+                }
+        }
+    }
+
     fun selectExecutionTarget(target: ExecutionTarget) {
         if (target == ExecutionTarget.LOCAL_TERMUX) {
+            val current = _uiState.value
+            val prevNorm = current.baseUrl.trim().trimEnd('/')
+            val nextUrl = if (current.baseUrl.isBlank()) "http://127.0.0.1:8765" else current.baseUrl
+            val urlChanged = prevNorm != nextUrl.trim().trimEnd('/')
+            if (urlChanged) {
+                pollingJob?.cancel()
+                pollingJob = null
+                lastSeenSeq = -1
+            }
             _uiState.update {
                 it.copy(
                     executionTarget = target,
-                    baseUrl = if (it.baseUrl.isBlank()) "http://127.0.0.1:8765" else it.baseUrl,
+                    baseUrl = nextUrl,
+                    backendAccessToken = if (urlChanged) "" else it.backendAccessToken,
+                    backendAuthVerified = if (urlChanged) false else it.backendAuthVerified,
+                    healthStatus = if (urlChanged) "Not checked" else it.healthStatus,
+                    providerBaseUrl = if (urlChanged) "" else it.providerBaseUrl,
+                    savedProviderBaseUrl = if (urlChanged) "" else it.savedProviderBaseUrl,
+                    providerModelId = if (urlChanged) "" else it.providerModelId,
+                    providerApiKeyInput = if (urlChanged) "" else it.providerApiKeyInput,
+                    providerConfigured = if (urlChanged) false else it.providerConfigured,
+                    providerTestStatus = if (urlChanged) "Not tested" else it.providerTestStatus,
                     errorMessage = null,
                     infoMessage = "Local Termux mode uses loopback backend http://127.0.0.1:8765."
                 )
@@ -550,6 +717,15 @@ class MainViewModel(
         }
     }
 
+    fun validateLivePreviewUrlOrError(): String? {
+        return try {
+            apiClient.validateLivePreviewUrl(_uiState.value.previewAppUrl)
+        } catch (e: Exception) {
+            _uiState.update { it.copy(errorMessage = e.message) }
+            null
+        }
+    }
+
     fun sendPrompt() {
         val state = _uiState.value
         val prompt = state.promptInput.trim()
@@ -567,10 +743,9 @@ class MainViewModel(
     ) {
         val state = _uiState.value
         if (state.executionTarget == ExecutionTarget.LOCAL_TERMUX) {
-            val normalized = runCatching { apiClient.validateAndNormalizeBaseUrl(state.baseUrl) }.getOrNull()
-            if (normalized == null || !normalized.startsWith("http://127.0.0.1")) {
+            if (!apiClient.isExactLocalTermuxUrl(state.baseUrl)) {
                 _uiState.update {
-                    it.copy(errorMessage = "Local Termux mode requires loopback URL http://127.0.0.1:8765.")
+                    it.copy(errorMessage = "Local Termux mode requires exact loopback host http://127.0.0.1:8765.")
                 }
                 return
             }

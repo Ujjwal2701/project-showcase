@@ -70,7 +70,6 @@ async def client(fake_transport, tmp_path):
     app = create_app(
         model_transport=fake_transport,
         db_path=db_path,
-        project_root=str(workspace),
     )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:

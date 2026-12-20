@@ -38,12 +38,11 @@ async def test_empty_prompt_rejected(client):
 
 
 async def test_task_lifecycle_plan(client):
-    c, _, _ = client
-    # Seed a project through app state (documented pattern for tests).
-    from uca_backend.deps import get_store
+    c, workspace, _ = client
+    # Seed an allowlisted project through the current store API.
     app = c._transport.app
-    store = get_store(app)  # helper below
-    proj = store.create_project("demo")
+    store = app.state.store
+    proj = store.create_project("demo", root=str(workspace))
 
     r = await c.post("/v1/tasks", headers=AUTH, json={
         "project_id": proj.id, "prompt": "make a plan", "mode": "plan",

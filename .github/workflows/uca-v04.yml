@@ -22,8 +22,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install -e .
+      - run: python -m pip install -e '.[dev]'
       - run: python -m unittest discover -s tests -p 'be0*_smoke.py' -v
+      - run: python -m pytest -q
   android:
     runs-on: ubuntu-latest
     defaults:

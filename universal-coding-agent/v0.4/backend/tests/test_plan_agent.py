@@ -25,7 +25,7 @@ async def test_plan_calls_model_and_succeeds(client):
     c, ws, fake = client
     fake.set_content("Here is a plan.")
     store = _get_store(c)
-    proj = store.create_project("p")
+    proj = store.create_project("p", root=str(ws))
 
     r = await c.post("/v1/tasks", headers=AUTH, json={
         "project_id": proj.id, "prompt": "plan please", "mode": "plan",
@@ -45,7 +45,7 @@ async def test_plan_provider_failure_marks_failed(client):
     c, ws, fake = client
     fake.set_error(500)
     store = _get_store(c)
-    proj = store.create_project("p")
+    proj = store.create_project("p", root=str(ws))
 
     r = await c.post("/v1/tasks", headers=AUTH, json={
         "project_id": proj.id, "prompt": "plan", "mode": "plan",
@@ -59,20 +59,20 @@ async def test_agent_reads_file_and_reports_final(client):
     c, ws, fake = client
     (ws / "hello.txt").write_text("hello world")
     store = _get_store(c)
-    proj = store.create_project("p")
+    proj = store.create_project("p", root=str(ws))
 
     # First model response: tool call list_dir. Second: read_text. Third: FINAL.
     responses = iter([
         json.dumps({"tool": "list_dir", "path": ""}),
         json.dumps({"tool": "read_text", "path": "hello.txt"}),
-        "FINAL: I read hello.txt",
+        json.dumps({"tool":"final","summary":"I read hello.txt"}),
     ])
 
     def responder(body):
         try:
             content = next(responses)
         except StopIteration:
-            content = "FINAL: done"
+            content = json.dumps({"tool":"final","summary":"done"})
         return 200, {"choices": [{"message": {"content": content}}]}
 
     fake.responder = responder
@@ -84,23 +84,24 @@ async def test_agent_reads_file_and_reports_final(client):
     assert body["status"] == "succeeded"
     messages = [e["message"] for e in body["events"] if e["type"] == "message"]
     assert any("I read hello.txt" in m for m in messages)
+    assert any("hello world" in m.get("content", "") for m in fake.calls[-1]["body"]["messages"] if m.get("role") == "user")
 
 
 async def test_agent_traversal_is_surfaced_not_executed(client):
     c, ws, fake = client
     store = _get_store(c)
-    proj = store.create_project("p")
+    proj = store.create_project("p", root=str(ws))
 
     responses = iter([
         json.dumps({"tool": "read_text", "path": "../../etc/passwd"}),
-        "FINAL: blocked",
+        json.dumps({"tool":"final","summary":"blocked"}),
     ])
 
     def responder(body):
         try:
             content = next(responses)
         except StopIteration:
-            content = "FINAL: blocked"
+            content = json.dumps({"tool":"final","summary":"blocked"})
         return 200, {"choices": [{"message": {"content": content}}]}
 
     fake.responder = responder
@@ -110,6 +111,8 @@ async def test_agent_traversal_is_surfaced_not_executed(client):
     })
     body = await _wait(c, r.json()["id"])
     # The traversal error is fed back to the model, not executed.
-    logs = [e["message"] for e in body["events"] if e["type"] == "log"]
-    assert any("workspace error" in m or "escapes" in m or "tool read_text" in m
-               for m in logs) or body["status"] in {"succeeded", "failed"}
+    assert body["status"] == "succeeded"
+    results = [m["content"] for m in fake.calls[-1]["body"]["messages"] if m.get("content", "").startswith("TOOL_RESULT:")]
+    assert results
+    assert "error" in json.loads(results[-1].split("TOOL_RESULT:", 1)[1])
+    assert "root:" not in results[-1]

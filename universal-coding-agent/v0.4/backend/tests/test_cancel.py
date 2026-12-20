@@ -23,7 +23,7 @@ async def test_cancel_queued_task(client):
     # We can't easily swap the async method on the shared client; instead use
     # a transport responder that is fine but cancel immediately after create.
     store = _get_store(c)
-    proj = store.create_project("p")
+    proj = store.create_project("p", root=str(ws))
 
     r = await c.post("/v1/tasks", headers=AUTH, json={
         "project_id": proj.id, "prompt": "long", "mode": "plan",

@@ -295,7 +295,7 @@ fun UniversalCodingAgentScreen(viewModel: MainViewModel) {
 
                     SettingsPanel(
                         baseUrl = state.baseUrl,
-                        backendAccessToken = state.backendAccessToken,
+                        backendToken = state.backendAccessToken,
                         providerBaseUrl = state.providerBaseUrl,
                         providerModelId = state.providerModelId,
                         providerApiKeyInput = state.providerApiKeyInput,

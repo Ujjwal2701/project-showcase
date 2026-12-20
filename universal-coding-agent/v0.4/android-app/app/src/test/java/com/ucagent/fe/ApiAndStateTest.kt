@@ -46,8 +46,8 @@ class ApiAndStateTest {
 
         val req = CreateProjectRequest(name = "NewApp", root = "/srv/new")
         val encoded = json.encodeToString(req)
-        assertTrue(encoded.contains(""name":"NewApp""))
-        assertTrue(encoded.contains(""root":"/srv/new""))
+        assertTrue(encoded.contains("\"name\":\"NewApp\""))
+        assertTrue(encoded.contains("\"root\":\"/srv/new\""))
 
         val created = json.decodeFromString<ProjectDto>("""{"id":"p3","name":"NewApp","root":"/srv/new"}""")
         assertEquals("p3", created.id)
@@ -67,9 +67,9 @@ class ApiAndStateTest {
             apiKey = "sk-test-secret"
         )
         val encoded = json.encodeToString(req)
-        assertTrue(encoded.contains(""base_url""))
-        assertTrue(encoded.contains(""model_id""))
-        assertTrue(encoded.contains(""api_key":"sk-test-secret""))
+        assertTrue(encoded.contains("\"base_url\""))
+        assertTrue(encoded.contains("\"model_id\""))
+        assertTrue(encoded.contains("\"api_key\":\"sk-test-secret\""))
     }
 
     @Test
@@ -87,7 +87,7 @@ class ApiAndStateTest {
         assertEquals("Modify Main.kt (+4/-1)", parsed.approvals[0].summary)
 
         val req = ApprovalDecisionRequest(approved = false)
-        assertTrue(json.encodeToString(req).contains(""approved":false"))
+        assertTrue(json.encodeToString(req).contains("\"approved\":false"))
 
         val res = json.decodeFromString<ApprovalDecisionResponse>("""{"id":"a1","status":"rejected"}""")
         assertEquals("rejected", res.status)
@@ -97,7 +97,7 @@ class ApiAndStateTest {
     fun parseCreateCancelAndTaskStatus() {
         val req = CreateTaskRequest(projectId = "p1", prompt = "Fix build", mode = "plan")
         val encoded = json.encodeToString(req)
-        assertTrue(encoded.contains(""project_id":"p1""))
+        assertTrue(encoded.contains("\"project_id\":\"p1\""))
 
         val createRes = json.decodeFromString<CreateTaskResponse>("""{"id":"t1","status":"queued"}""")
         assertEquals("t1", createRes.id)
